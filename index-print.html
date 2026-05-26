@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8" />
+<title>CAI Digitale · PDF</title>
+<link rel="stylesheet" href="styles.css" />
+<style>
+  /* Print page sizing: 1440 × 900 at 96 dpi = 15in × 9.375in */
+  @page { size: 15in 9.375in; margin: 0; }
+
+  html, body { overflow: visible; background: #888; }
+  body { margin: 0; }
+
+  /* Each screen rendered at its native 1440×900 in a print page */
+  .pp {
+    width: 1440px;
+    height: 900px;
+    background: var(--paper);
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    margin: 12px auto;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.2);
+    break-after: page;
+    page-break-after: always;
+  }
+  .pp:last-child { break-after: auto; page-break-after: auto; }
+
+  /* Disable all animations for print stability */
+  .pp, .pp * {
+    animation-duration: 0.001s !important;
+    animation-delay: 0s !important;
+    transition-duration: 0.001s !important;
+  }
+
+  /* Force print colors */
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+
+  @media print {
+    body { background: white; }
+    .pp { margin: 0; box-shadow: none; break-after: page; }
+  }
+
+  /* Page label (top-right, visible only on screen) */
+  .pp-tag {
+    position: absolute;
+    top: -22px;
+    right: 4px;
+    font: 500 11px/1 var(--f-ui);
+    color: #fff;
+    background: var(--ink);
+    padding: 5px 10px;
+    border-radius: 4px;
+    z-index: 10;
+  }
+  @media print { .pp-tag { display: none; } }
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<!-- React + Babel -->
+<script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
+
+<!-- jsPDF (referenced but unused in print) -->
+<script src="https://unpkg.com/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+
+<!-- App scripts (in the same order as index.html) -->
+<script type="text/babel" src="data.jsx"></script>
+<script type="text/babel" src="tweaks-panel.jsx"></script>
+<script type="text/babel" src="ui.jsx"></script>
+<script type="text/babel" src="screens.jsx"></script>
+<script type="text/babel" src="screens-ai.jsx"></script>
+
+<script type="text/babel" data-presets="env,react">
+// PrintApp: renders every phase on its own fixed-size page.
+const SCENARIO = window.SCENARIOS[0]; // Tamponamento — most universal
+const RESULT = SCENARIO.aiFallback;
+
+const PHASES = [
+  { id: "picker", label: "00 · Scenario picker", render: () =>
+      <ScreenPicker scenarios={window.SCENARIOS} onPick={() => {}} /> },
+  { id: "phase1", label: "01 · Apertura stanza", render: () =>
+      <ScreenPhase1 scenario={SCENARIO} onNext={() => {}} speed={1} printMode /> },
+  { id: "phase2", label: "02 · Dati & foto", render: () =>
+      <ScreenPhase2 scenario={SCENARIO} onNext={() => {}} onBack={() => {}} /> },
+  { id: "phase3", label: "03 · Prove esterne", render: () =>
+      <ScreenPhase3 scenario={SCENARIO} onNext={() => {}} onBack={() => {}}
+                    speed={1} autoSkip={false} /> },
+  { id: "phase4", label: "04 · Ricostruzione AI", render: () =>
+      <ScreenPhase4 scenario={SCENARIO} onNext={() => {}} onBack={() => {}}
+                    speed={1} forcedOutcome={null} printMode /> },
+  { id: "phase5", label: "05 · Firma & PDF", render: () =>
+      <ScreenPhase5 scenario={SCENARIO} result={RESULT}
+                    onNext={() => {}} onBack={() => {}} speed={1} printMode /> },
+  { id: "end", label: "06 · Chiusura fascicolo", render: () =>
+      <ScreenEnd scenario={SCENARIO} totalSeconds={272}
+                 onReplay={() => {}} onAnother={() => {}} /> },
+];
+
+const stepLabels = ["Scelta", "Apertura", "Dati", "Prove", "Ricostr. AI", "Firma"];
+
+function PrintShell({ phaseId, label, children }) {
+  const stepIdx = ({ picker: 0, phase1: 1, phase2: 2, phase3: 3,
+                     phase4: 4, phase5: 5, end: 6 })[phaseId];
+  const isPickerOrEnd = phaseId === "picker" || phaseId === "end";
+  return (
+    <div className="pp">
+      <div className="pp-tag">{label}</div>
+      <div className="op-bar">
+        <div className="brand">
+          <div className="mark">C</div>
+          <div className="name">CAI <em>Digitale</em></div>
+        </div>
+        <div className="powered">
+          <div>Powered by</div>
+          <b>Assist Digital</b>
+        </div>
+        {!isPickerOrEnd && (
+          <div className="crumbs">
+            {stepLabels.map((l, i) => (
+              <React.Fragment key={i}>
+                <div className={`step ${stepIdx === i + 1 ? "active" : stepIdx > i + 1 ? "done" : ""}`}>
+                  <div className="dot">{stepIdx > i + 1 ? "✓" : i + 1}</div>
+                  <span className="label">{l}</span>
+                </div>
+                {i < stepLabels.length - 1 && <div className="sep"></div>}
+              </React.Fragment>
+            ))}
+          </div>
+        )}
+        {isPickerOrEnd && (
+          <div className="clock">
+            <span>10:42:08</span>
+            CET · operativa
+          </div>
+        )}
+      </div>
+      <div className="viewport">{children}</div>
+      <div className="status-bar">
+        <span className="stat">
+          <span style={{ width: 6, height: 6, borderRadius: 50, background: "var(--success)",
+                          boxShadow: "0 0 0 3px var(--success-soft)" }}></span>
+          Sandbox <b>v0.4.2</b>
+        </span>
+        <span className="stat">env: <b>staging · eu-west-1</b></span>
+        <span className="stat">ANIA Hub: <b>connected</b></span>
+        <span className="stat">SPID: <b>idp.poste.it (mock)</b></span>
+        <span className="spacer"></span>
+        <span className="stat">fascicolo: <b>{SCENARIO.id.toUpperCase()}</b></span>
+        <span className="stat">latency: <b>32 ms</b></span>
+      </div>
+    </div>
+  );
+}
+
+function PrintApp() {
+  return (
+    <div>
+      {PHASES.map((p) => (
+        <PrintShell key={p.id} phaseId={p.id} label={p.label}>
+          {p.render()}
+        </PrintShell>
+      ))}
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<PrintApp />);
+
+// Auto-print after fonts + JSX + animations have all settled.
+(async () => {
+  if (document.fonts && document.fonts.ready) {
+    try { await document.fonts.ready; } catch (e) {}
+  }
+  // Wait for ScoreGauge animation (1.8s) and any layout to settle
+  await new Promise(r => setTimeout(r, 3000));
+  window.print();
+})();
+</script>
+</body>
+</html>
